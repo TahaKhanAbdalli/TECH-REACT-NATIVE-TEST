@@ -205,7 +205,6 @@ export default function FundraiserDetailScreen() {
   }
 
   const progress = (fundraiser.raised / fundraiser.goal) * 100;
-  const isFullyFunded = progress >= 100;
 
   return (
     <ScrollView
@@ -224,15 +223,11 @@ export default function FundraiserDetailScreen() {
         <View style={styles.progressSection}>
           <View style={styles.progressBar}>
             <View 
-              style={[
-                styles.progressFill, 
-                { width: `${Math.min(progress, 100)}%` },
-                isFullyFunded && styles.progressFillComplete,
-              ]} 
+              style={[styles.progressFill, { width: `${Math.min(progress, 100)}%` }]} 
             />
           </View>
           <View style={styles.amountContainer}>
-            <Text style={[styles.raised, isFullyFunded && styles.raisedComplete]}>
+            <Text style={styles.raised}>
               ${fundraiser.raised.toLocaleString()}
             </Text>
             <Text style={styles.goal}>of ${fundraiser.goal.toLocaleString()} goal</Text>
@@ -452,9 +447,6 @@ const styles = StyleSheet.create({
     height: '100%',
     backgroundColor: '#4CAF50',
   },
-  progressFillComplete: {
-    backgroundColor: '#4CAF50',
-  },
   amountContainer: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -464,9 +456,6 @@ const styles = StyleSheet.create({
   raised: {
     fontSize: 24,
     fontWeight: 'bold',
-    color: '#4CAF50',
-  },
-  raisedComplete: {
     color: '#4CAF50',
   },
   goal: {
