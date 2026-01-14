@@ -1,6 +1,19 @@
-import React from 'react';
-import { View, Text, StyleSheet, ScrollView, Image } from 'react-native';
-import { useQuery } from '@tanstack/react-query';
+import React, { useState } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  Image,
+  TextInput,
+  TouchableOpacity,
+  Keyboard,
+  RefreshControl,
+  ActivityIndicator,
+  Animated,
+  Platform,
+} from 'react-native';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { RouteProp, useRoute } from '@react-navigation/native';
 import { api } from '../services/api';
 
@@ -21,56 +34,347 @@ interface Fundraiser {
   status: string;
 }
 
+interface Donation {
+  id: number;
+  fundraiserId: number;
+  amount: number;
+  donorName: string;
+  message?: string;
+  createdAt: string;
+  anonymous: boolean;
+}
+
+interface FormErrors {
+  amount?: string;
+  donorName?: string;
+}
+
 export default function FundraiserDetailScreen() {
   const route = useRoute<FundraiserDetailRouteProp>();
   const { fundraiserId } = route.params;
+  const queryClient = useQueryClient();
 
-  const { data, isLoading, error } = useQuery({
+  // Form state
+  const [amount, setAmount] = useState('');
+  const [donorName, setDonorName] = useState('');
+  const [message, setMessage] = useState('');
+  const [formErrors, setFormErrors] = useState<FormErrors>({});
+  const [successMessage, setSuccessMessage] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Animation for success message
+  const successOpacity = useState(new Animated.Value(0))[0];
+
+  // Fetch fundraiser data
+  const {
+    data: fundraiserData,
+    isLoading: fundraiserLoading,
+    error: fundraiserError,
+    refetch: refetchFundraiser,
+  } = useQuery({
     queryKey: ['fundraiser', fundraiserId],
     queryFn: () => api.getFundraiser(fundraiserId),
   });
 
-  const fundraiser = data?.data;
+  // Fetch donations data
+  const {
+    data: donationsData,
+    isLoading: donationsLoading,
+    error: donationsError,
+    refetch: refetchDonations,
+  } = useQuery({
+    queryKey: ['donations', fundraiserId],
+    queryFn: () => api.getDonations(fundraiserId),
+  });
 
-  if (isLoading) {
+  // Create donation mutation
+  const createDonationMutation = useMutation({
+    mutationFn: (donationData: { amount: number; donorName: string; message?: string }) =>
+      api.createDonation(fundraiserId, donationData),
+    onSuccess: () => {
+      // Refresh fundraiser detail, donations, and main fundraisers list
+      queryClient.invalidateQueries({ queryKey: ['fundraiser', fundraiserId] });
+      queryClient.invalidateQueries({ queryKey: ['donations', fundraiserId] });
+      queryClient.invalidateQueries({ queryKey: ['fundraisers'] });
+      
+      // Clear form
+      setAmount('');
+      setDonorName('');
+      setMessage('');
+      setFormErrors({});
+      
+      // Show success message with animation
+      setSuccessMessage('Thank you! Your donation was successful.');
+      Animated.sequence([
+        Animated.timing(successOpacity, {
+          toValue: 1,
+          duration: 300,
+          useNativeDriver: true,
+        }),
+        Animated.delay(3000),
+        Animated.timing(successOpacity, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: true,
+        }),
+      ]).start(() => setSuccessMessage(''));
+      
+      // Dismiss keyboard
+      Keyboard.dismiss();
+    },
+    onError: (error: any) => {
+      const errorMessage = error.response?.data?.message || 'Failed to process donation';
+      setFormErrors({ amount: errorMessage });
+    },
+  });
+
+  const fundraiser = fundraiserData?.data;
+  const donations = donationsData?.data || [];
+
+  // Form validation
+  const validateForm = (): boolean => {
+    const errors: FormErrors = {};
+    
+    if (!amount || isNaN(Number(amount)) || Number(amount) <= 0) {
+      errors.amount = 'Please enter a valid amount greater than 0';
+    }
+    
+    if (!donorName.trim()) {
+      errors.donorName = 'Donor name is required';
+    }
+    
+    setFormErrors(errors);
+    return Object.keys(errors).length === 0;
+  };
+
+  // Handle form submission
+  const handleSubmit = () => {
+    if (!validateForm()) {
+      return;
+    }
+    
+    createDonationMutation.mutate({
+      amount: Number(amount),
+      donorName: donorName.trim(),
+      message: message.trim() || undefined,
+    });
+  };
+
+  // Pull to refresh
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    await Promise.all([refetchFundraiser(), refetchDonations()]);
+    setRefreshing(false);
+  };
+
+  // Format relative time (e.g., "2 hours ago")
+  const formatRelativeTime = (dateString: string): string => {
+    const now = new Date();
+    const date = new Date(dateString);
+    const seconds = Math.floor((now.getTime() - date.getTime()) / 1000);
+    
+    if (seconds < 60) return 'just now';
+    if (seconds < 3600) return `${Math.floor(seconds / 60)} minutes ago`;
+    if (seconds < 86400) return `${Math.floor(seconds / 3600)} hours ago`;
+    if (seconds < 604800) return `${Math.floor(seconds / 86400)} days ago`;
+    return date.toLocaleDateString();
+  };
+
+  if (fundraiserLoading) {
     return (
       <View style={styles.centerContainer}>
-        <Text>Loading...</Text>
+        <ActivityIndicator size="large" color="#2196F3" />
+        <Text style={styles.loadingText}>Loading fundraiser...</Text>
       </View>
     );
   }
 
-  if (error || !fundraiser) {
+  if (fundraiserError || !fundraiser) {
     return (
       <View style={styles.centerContainer}>
         <Text style={styles.errorText}>Error loading fundraiser</Text>
+        <TouchableOpacity style={styles.retryButton} onPress={() => refetchFundraiser()}>
+          <Text style={styles.retryButtonText}>Retry</Text>
+        </TouchableOpacity>
       </View>
     );
   }
 
   const progress = (fundraiser.raised / fundraiser.goal) * 100;
+  const isFullyFunded = progress >= 100;
 
   return (
-    <ScrollView style={styles.container}>
+    <ScrollView
+      style={styles.container}
+        refreshControl={
+        <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={['#2196F3']} />
+      }
+    >
       <Image source={{ uri: fundraiser.imageUrl }} style={styles.image} />
       <View style={styles.content}>
         <Text style={styles.title}>{fundraiser.title}</Text>
         <Text style={styles.description}>{fundraiser.description}</Text>
         
+        {/* Progress Section */}
         <View style={styles.progressSection}>
           <View style={styles.progressBar}>
-            <View style={[styles.progressFill, { width: `${Math.min(progress, 100)}%` }]} />
+            <View 
+              style={[
+                styles.progressFill, 
+                { width: `${Math.min(progress, 100)}%` },
+                isFullyFunded && styles.progressFillComplete,
+              ]} 
+            />
           </View>
           <View style={styles.amountContainer}>
-            <Text style={styles.raised}>${fundraiser.raised.toLocaleString()}</Text>
+            <Text style={[styles.raised, isFullyFunded && styles.raisedComplete]}>
+              ${fundraiser.raised.toLocaleString()}
+            </Text>
             <Text style={styles.goal}>of ${fundraiser.goal.toLocaleString()} goal</Text>
           </View>
           <Text style={styles.percentage}>{Math.round(progress)}% funded</Text>
         </View>
 
-        {/* TODO: Task 1 - Add donation form here */}
-        
-        {/* TODO: Task 2 - Add donations list here */}
+        {/* Success Message */}
+        {successMessage && (
+          <Animated.View style={[styles.successMessage, { opacity: successOpacity }]}>
+            <Text style={styles.successMessageText}>{successMessage}</Text>
+          </Animated.View>
+        )}
+
+        {/* Task 1: Donation Form */}
+        <View style={styles.formSection}>
+          <Text style={styles.sectionTitle}>Make a Donation</Text>
+          
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>Amount *</Text>
+            <View style={styles.amountInputContainer}>
+              <Text style={styles.currencySymbol}>$</Text>
+              <TextInput
+                style={[
+                  styles.input,
+                  styles.amountInput,
+                  formErrors.amount ? styles.inputError : null,
+                ]}
+                placeholder="0.00"
+                keyboardType="decimal-pad"
+                value={amount}
+                onChangeText={(text) => {
+                  // Only allow valid positive decimal numbers
+                  const cleaned = text.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
+                  setAmount(cleaned);
+                  if (formErrors.amount) {
+                    setFormErrors((prev) => ({ ...prev, amount: undefined }));
+                  }
+                }}
+                returnKeyType="next"
+                accessibilityLabel="Donation amount"
+                accessibilityHint="Enter the amount you wish to donate"
+              />
+            </View>
+            {formErrors.amount && (
+              <Text style={styles.errorMessage}>{formErrors.amount}</Text>
+            )}
+          </View>
+
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>Your Name *</Text>
+            <TextInput
+              style={[styles.input, formErrors.donorName ? styles.inputError : null]}
+              placeholder="Enter your name"
+              value={donorName}
+              onChangeText={(text) => {
+                setDonorName(text);
+                if (formErrors.donorName) {
+                  setFormErrors((prev) => ({ ...prev, donorName: undefined }));
+                }
+              }}
+              returnKeyType="next"
+              accessibilityLabel="Donor name"
+              accessibilityHint="Enter your name for the donation"
+            />
+            {formErrors.donorName && (
+              <Text style={styles.errorMessage}>{formErrors.donorName}</Text>
+            )}
+          </View>
+
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>Message (Optional)</Text>
+            <TextInput
+              style={[styles.input, styles.messageInput]}
+              placeholder="Leave a message of support"
+              value={message}
+              onChangeText={setMessage}
+              multiline
+              numberOfLines={3}
+              textAlignVertical="top"
+              returnKeyType="done"
+              accessibilityLabel="Donation message"
+              accessibilityHint="Optionally leave a message with your donation"
+            />
+          </View>
+
+          <TouchableOpacity
+            style={[
+              styles.submitButton,
+              createDonationMutation.isPending && styles.submitButtonDisabled,
+            ]}
+            onPress={handleSubmit}
+            disabled={createDonationMutation.isPending}
+            accessibilityLabel="Submit donation"
+            accessibilityRole="button"
+          >
+            {createDonationMutation.isPending ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Text style={styles.submitButtonText}>Donate ${amount || '0'}</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+
+        {/* Task 2: Donations List */}
+        <View style={styles.donationsSection}>
+          <Text style={styles.sectionTitle}>Recent Donations</Text>
+          
+          {donationsLoading ? (
+            <View style={styles.donationsLoading}>
+              <ActivityIndicator color="#2196F3" />
+              <Text style={styles.loadingText}>Loading donations...</Text>
+            </View>
+          ) : donationsError ? (
+            <View style={styles.emptyState}>
+              <Text style={styles.errorText}>Failed to load donations</Text>
+              <TouchableOpacity
+                style={styles.retryButton}
+                onPress={() => refetchDonations()}
+              >
+                <Text style={styles.retryButtonText}>Retry</Text>
+              </TouchableOpacity>
+            </View>
+          ) : donations.length === 0 ? (
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyStateText}>No donations yet</Text>
+              <Text style={styles.emptyStateSubtext}>Be the first to donate!</Text>
+            </View>
+          ) : (
+            donations.map((donation: Donation) => (
+              <View key={donation.id} style={styles.donationCard}>
+                <View style={styles.donationHeader}>
+                  <Text style={styles.donorName}>{donation.donorName}</Text>
+                  <Text style={styles.donationAmount}>
+                    ${donation.amount.toLocaleString()}
+                  </Text>
+                </View>
+                {donation.message && (
+                  <Text style={styles.donationMessage}>{donation.message}</Text>
+                )}
+                <Text style={styles.donationTime}>
+                  {formatRelativeTime(donation.createdAt)}
+                </Text>
+              </View>
+            ))
+          )}
+        </View>
       </View>
     </ScrollView>
   );
@@ -80,6 +384,12 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#f5f5f5',
+  },
+  centerContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
   },
   image: {
     width: '100%',
@@ -106,6 +416,17 @@ const styles = StyleSheet.create({
     padding: 16,
     borderRadius: 12,
     marginBottom: 16,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 4,
+      },
+      android: {
+        elevation: 3,
+      },
+    }),
   },
   progressBar: {
     height: 12,
@@ -116,6 +437,9 @@ const styles = StyleSheet.create({
   },
   progressFill: {
     height: '100%',
+    backgroundColor: '#2196F3',
+  },
+  progressFillComplete: {
     backgroundColor: '#4CAF50',
   },
   amountContainer: {
@@ -127,6 +451,9 @@ const styles = StyleSheet.create({
   raised: {
     fontSize: 24,
     fontWeight: 'bold',
+    color: '#2196F3',
+  },
+  raisedComplete: {
     color: '#4CAF50',
   },
   goal: {
@@ -138,14 +465,207 @@ const styles = StyleSheet.create({
     color: '#999',
     textAlign: 'center',
   },
-  centerContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
+  loadingText: {
+    marginTop: 12,
+    fontSize: 16,
+    color: '#666',
   },
   errorText: {
     color: '#d32f2f',
     fontSize: 16,
+    textAlign: 'center',
+    marginBottom: 16,
+  },
+  retryButton: {
+    backgroundColor: '#2196F3',
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 8,
+  },
+  retryButtonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  successMessage: {
+    backgroundColor: '#2196F3',
+    padding: 16,
+    borderRadius: 12,
+    marginBottom: 16,
+  },
+  successMessageText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  formSection: {
+    backgroundColor: '#fff',
+    padding: 20,
+    borderRadius: 12,
+    marginBottom: 24,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 4,
+      },
+      android: {
+        elevation: 3,
+      },
+    }),
+  },
+  sectionTitle: {
+    fontSize: 22,
+    fontWeight: 'bold',
+    color: '#333',
+    marginBottom: 20,
+  },
+  inputGroup: {
+    marginBottom: 20,
+  },
+  inputLabel: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#333',
+    marginBottom: 8,
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: '#ddd',
+    borderRadius: 8,
+    padding: 12,
+    fontSize: 16,
+    backgroundColor: '#f9f9f9',
+    color: '#333',
+  },
+  inputError: {
+    borderColor: '#d32f2f',
+    backgroundColor: '#ffebee',
+  },
+  amountInputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#ddd',
+    borderRadius: 8,
+    backgroundColor: '#f9f9f9',
+    paddingLeft: 12,
+  },
+  currencySymbol: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#333',
+    marginRight: 4,
+  },
+  amountInput: {
+    flex: 1,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+  },
+  messageInput: {
+    height: 80,
+    paddingTop: 12,
+  },
+  errorMessage: {
+    color: '#d32f2f',
+    fontSize: 14,
+    marginTop: 6,
+  },
+  submitButton: {
+    backgroundColor: '#2196F3',
+    paddingVertical: 16,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 8,
+    minHeight: 52,
+  },
+  submitButtonDisabled: {
+    backgroundColor: '#90CAF9',
+  },
+  submitButtonText: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: 'bold',
+  },
+  donationsSection: {
+    marginBottom: 24,
+  },
+  donationsLoading: {
+    alignItems: 'center',
+    paddingVertical: 40,
+  },
+  emptyState: {
+    alignItems: 'center',
+    paddingVertical: 40,
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 4,
+      },
+      android: {
+        elevation: 2,
+      },
+    }),
+  },
+  emptyStateText: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#999',
+    marginBottom: 8,
+  },
+  emptyStateSubtext: {
+    fontSize: 14,
+    color: '#bbb',
+  },
+  donationCard: {
+    backgroundColor: '#fff',
+    padding: 16,
+    borderRadius: 12,
+    marginBottom: 12,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 4,
+      },
+      android: {
+        elevation: 2,
+      },
+    }),
+  },
+  donationHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  donorName: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#333',
+    flex: 1,
+  },
+  donationAmount: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#2196F3',
+  },
+  donationMessage: {
+    fontSize: 14,
+    color: '#666',
+    marginBottom: 8,
+    lineHeight: 20,
+  },
+  donationTime: {
+    fontSize: 12,
+    color: '#999',
   },
 });
-
