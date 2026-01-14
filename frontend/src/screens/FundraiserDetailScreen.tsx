@@ -118,9 +118,6 @@ export default function FundraiserDetailScreen() {
           useNativeDriver: true,
         }),
       ]).start(() => setSuccessMessage(''));
-      
-      // Dismiss keyboard
-      Keyboard.dismiss();
     },
     onError: (error: any) => {
       const errorMessage = error.response?.data?.message || 'Failed to process donation';
@@ -152,6 +149,9 @@ export default function FundraiserDetailScreen() {
     if (!validateForm()) {
       return;
     }
+    
+    // Dismiss keyboard before submitting
+    Keyboard.dismiss();
     
     createDonationMutation.mutate({
       amount: Number(amount),
@@ -206,7 +206,8 @@ export default function FundraiserDetailScreen() {
   return (
     <ScrollView
       style={styles.container}
-        refreshControl={
+      keyboardShouldPersistTaps="handled"
+      refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={['#2196F3']} />
       }
     >
