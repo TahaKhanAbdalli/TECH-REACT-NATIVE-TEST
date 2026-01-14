@@ -25,6 +25,8 @@
   },
   "devDependencies": {
     "@babel/core": "^7.20.0",
+    "@babel/plugin-transform-flow-strip-types": "^7.23.3",
+    "@babel/plugin-transform-private-methods": "^7.28.6",
     "@types/react": "~18.2.14",
     "typescript": "^5.1.3"
   },
