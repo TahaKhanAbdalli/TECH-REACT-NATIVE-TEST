@@ -54,7 +54,7 @@ export default function FundraiserDetailScreen() {
   const { fundraiserId } = route.params;
   const queryClient = useQueryClient();
 
-  // Form state
+  // Form state management
   const [amount, setAmount] = useState('');
   const [donorName, setDonorName] = useState('');
   const [message, setMessage] = useState('');
@@ -62,11 +62,12 @@ export default function FundraiserDetailScreen() {
   const [successMessage, setSuccessMessage] = useState('');
   const [refreshing, setRefreshing] = useState(false);
 
-  // Refs for input focus management
+  // Refs for automatic focus advancement between input fields
+  // Allows "Next" keyboard button to jump to next field
   const donorNameRef = useRef<TextInput>(null);
   const messageRef = useRef<TextInput>(null);
 
-  // Animation for success message
+  // Animated value for smooth fade in/out of success message
   const successOpacity = useState(new Animated.Value(0))[0];
 
   // Fetch fundraiser data
@@ -91,31 +92,32 @@ export default function FundraiserDetailScreen() {
     queryFn: () => api.getDonations(fundraiserId),
   });
 
-  // Create donation mutation
+  // Mutation for creating donations with React Query
   const createDonationMutation = useMutation({
     mutationFn: (donationData: { amount: number; donorName: string; message?: string }) =>
       api.createDonation(fundraiserId, donationData),
     onSuccess: () => {
-      // Refresh fundraiser detail, donations, and main fundraisers list
+      // Invalidate queries to refresh data across all screens
+      // This updates: detail page, donations list, and main fundraisers list
       queryClient.invalidateQueries({ queryKey: ['fundraiser', fundraiserId] });
       queryClient.invalidateQueries({ queryKey: ['donations', fundraiserId] });
-      queryClient.invalidateQueries({ queryKey: ['fundraisers'] });
+      queryClient.invalidateQueries({ queryKey: ['fundraisers'] }); // Updates main listing
       
-      // Clear form
+      // Reset form to initial state
       setAmount('');
       setDonorName('');
       setMessage('');
       setFormErrors({});
       
-      // Show success message with animation
+      // Animate success message: fade in → wait 3s → fade out
       setSuccessMessage('Thank you! Your donation was successful.');
       Animated.sequence([
         Animated.timing(successOpacity, {
           toValue: 1,
           duration: 300,
-          useNativeDriver: true,
+          useNativeDriver: true, // Better performance
         }),
-        Animated.delay(3000),
+        Animated.delay(3000), // Show for 3 seconds
         Animated.timing(successOpacity, {
           toValue: 0,
           duration: 300,
@@ -124,6 +126,7 @@ export default function FundraiserDetailScreen() {
       ]).start(() => setSuccessMessage(''));
     },
     onError: (error: any) => {
+      // Extract error message from API response or use fallback
       const errorMessage = error.response?.data?.message || 'Failed to process donation';
       setFormErrors({ amount: errorMessage });
     },
@@ -132,31 +135,37 @@ export default function FundraiserDetailScreen() {
   const fundraiser = fundraiserData?.data;
   const donations = donationsData?.data || [];
 
-  // Form validation
+  // Validates form inputs before submission
+  // Returns true if all fields are valid, false otherwise
   const validateForm = (): boolean => {
     const errors: FormErrors = {};
     
+    // Amount must be a positive number greater than 0
     if (!amount || isNaN(Number(amount)) || Number(amount) <= 0) {
       errors.amount = 'Please enter a valid amount greater than 0';
     }
     
+    // Donor name is required (after trimming whitespace)
     if (!donorName.trim()) {
       errors.donorName = 'Donor name is required';
     }
     
     setFormErrors(errors);
-    return Object.keys(errors).length === 0;
+    return Object.keys(errors).length === 0; // Valid if no errors
   };
 
-  // Handle form submission
+  // Handles donation form submission
   const handleSubmit = () => {
+    // Validate form first - exit early if invalid
     if (!validateForm()) {
       return;
     }
     
-    // Dismiss keyboard before submitting
+    // Close keyboard for better UX
     Keyboard.dismiss();
     
+    // Submit donation with trimmed values
+    // Message is optional - send undefined if empty
     createDonationMutation.mutate({
       amount: Number(amount),
       donorName: donorName.trim(),
@@ -164,23 +173,31 @@ export default function FundraiserDetailScreen() {
     });
   };
 
-  // Pull to refresh
+  // Handles pull-to-refresh gesture
+  // Refreshes both fundraiser details and donations list simultaneously
   const handleRefresh = async () => {
     setRefreshing(true);
     await Promise.all([refetchFundraiser(), refetchDonations()]);
     setRefreshing(false);
   };
 
-  // Format relative time (e.g., "2 hours ago")
+  // Converts ISO timestamp to user-friendly relative time
+  // Examples: "just now", "5 minutes ago", "2 hours ago", "3 days ago"
+  // Falls back to date string for older donations (> 7 days)
   const formatRelativeTime = (dateString: string): string => {
     const now = new Date();
     const date = new Date(dateString);
     const seconds = Math.floor((now.getTime() - date.getTime()) / 1000);
     
+    // Less than 1 minute
     if (seconds < 60) return 'just now';
+    // Less than 1 hour (3600 seconds)
     if (seconds < 3600) return `${Math.floor(seconds / 60)} minutes ago`;
+    // Less than 1 day (86400 seconds)
     if (seconds < 86400) return `${Math.floor(seconds / 3600)} hours ago`;
+    // Less than 1 week (604800 seconds)
     if (seconds < 604800) return `${Math.floor(seconds / 86400)} days ago`;
+    // Older than 1 week - show formatted date
     return date.toLocaleDateString();
   };
 
@@ -260,16 +277,18 @@ export default function FundraiserDetailScreen() {
                 keyboardType="decimal-pad"
                 value={amount}
                 onChangeText={(text) => {
-                  // Only allow valid positive decimal numbers
+                  // Filter input to allow only numbers and single decimal point
+                  // /[^0-9.]/g removes non-numeric chars, /(\..*)\./g prevents multiple decimals
                   const cleaned = text.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
                   setAmount(cleaned);
+                  // Clear error as user types
                   if (formErrors.amount) {
                     setFormErrors((prev) => ({ ...prev, amount: undefined }));
                   }
                 }}
                 returnKeyType="next"
-                onSubmitEditing={() => donorNameRef.current?.focus()}
-                blurOnSubmit={false}
+                onSubmitEditing={() => donorNameRef.current?.focus()} // Auto-focus next field
+                blurOnSubmit={false} // Keep keyboard open
                 accessibilityLabel="Donation amount"
                 accessibilityHint="Enter the amount you wish to donate"
               />
@@ -293,8 +312,8 @@ export default function FundraiserDetailScreen() {
                 }
               }}
               returnKeyType="next"
-              onSubmitEditing={() => messageRef.current?.focus()}
-              blurOnSubmit={false}
+              onSubmitEditing={() => messageRef.current?.focus()} // Auto-focus next field
+              blurOnSubmit={false} // Keep keyboard open
               accessibilityLabel="Donor name"
               accessibilityHint="Enter your name for the donation"
             />
@@ -315,8 +334,8 @@ export default function FundraiserDetailScreen() {
               numberOfLines={3}
               textAlignVertical="top"
               returnKeyType="done"
-              onSubmitEditing={Keyboard.dismiss}
-              blurOnSubmit={true}
+              onSubmitEditing={Keyboard.dismiss} // Close keyboard on "Done"
+              blurOnSubmit={true} // Dismiss keyboard after submit
               accessibilityLabel="Donation message"
               accessibilityHint="Optionally leave a message with your donation"
             />
