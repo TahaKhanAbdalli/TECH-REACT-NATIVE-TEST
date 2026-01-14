@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   View,
   Text,
@@ -61,6 +61,10 @@ export default function FundraiserDetailScreen() {
   const [formErrors, setFormErrors] = useState<FormErrors>({});
   const [successMessage, setSuccessMessage] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+
+  // Refs for input focus management
+  const donorNameRef = useRef<TextInput>(null);
+  const messageRef = useRef<TextInput>(null);
 
   // Animation for success message
   const successOpacity = useState(new Animated.Value(0))[0];
@@ -269,6 +273,8 @@ export default function FundraiserDetailScreen() {
                   }
                 }}
                 returnKeyType="next"
+                onSubmitEditing={() => donorNameRef.current?.focus()}
+                blurOnSubmit={false}
                 accessibilityLabel="Donation amount"
                 accessibilityHint="Enter the amount you wish to donate"
               />
@@ -281,6 +287,7 @@ export default function FundraiserDetailScreen() {
           <View style={styles.inputGroup}>
             <Text style={styles.inputLabel}>Your Name *</Text>
             <TextInput
+              ref={donorNameRef}
               style={[styles.input, formErrors.donorName ? styles.inputError : null]}
               placeholder="Enter your name"
               value={donorName}
@@ -291,6 +298,8 @@ export default function FundraiserDetailScreen() {
                 }
               }}
               returnKeyType="next"
+              onSubmitEditing={() => messageRef.current?.focus()}
+              blurOnSubmit={false}
               accessibilityLabel="Donor name"
               accessibilityHint="Enter your name for the donation"
             />
@@ -302,6 +311,7 @@ export default function FundraiserDetailScreen() {
           <View style={styles.inputGroup}>
             <Text style={styles.inputLabel}>Message (Optional)</Text>
             <TextInput
+              ref={messageRef}
               style={[styles.input, styles.messageInput]}
               placeholder="Leave a message of support"
               value={message}
@@ -310,6 +320,8 @@ export default function FundraiserDetailScreen() {
               numberOfLines={3}
               textAlignVertical="top"
               returnKeyType="done"
+              onSubmitEditing={Keyboard.dismiss}
+              blurOnSubmit={true}
               accessibilityLabel="Donation message"
               accessibilityHint="Optionally leave a message with your donation"
             />
