@@ -187,7 +187,7 @@ export default function FundraiserDetailScreen() {
   if (fundraiserLoading) {
     return (
       <View style={styles.centerContainer}>
-        <ActivityIndicator size="large" color="#2196F3" />
+        <ActivityIndicator size="large" color="#4CAF50" />
         <Text style={styles.loadingText}>Loading fundraiser...</Text>
       </View>
     );
@@ -212,7 +212,7 @@ export default function FundraiserDetailScreen() {
       style={styles.container}
       keyboardShouldPersistTaps="handled"
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={['#2196F3']} />
+        <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={['#4CAF50']} />
       }
     >
       <Image source={{ uri: fundraiser.imageUrl }} style={styles.image} />
@@ -351,7 +351,7 @@ export default function FundraiserDetailScreen() {
           
           {donationsLoading ? (
             <View style={styles.donationsLoading}>
-              <ActivityIndicator color="#2196F3" />
+              <ActivityIndicator color="#4CAF50" />
               <Text style={styles.loadingText}>Loading donations...</Text>
             </View>
           ) : donationsError ? (
@@ -450,7 +450,7 @@ const styles = StyleSheet.create({
   },
   progressFill: {
     height: '100%',
-    backgroundColor: '#2196F3',
+    backgroundColor: '#4CAF50',
   },
   progressFillComplete: {
     backgroundColor: '#4CAF50',
@@ -464,7 +464,7 @@ const styles = StyleSheet.create({
   raised: {
     fontSize: 24,
     fontWeight: 'bold',
-    color: '#2196F3',
+    color: '#4CAF50',
   },
   raisedComplete: {
     color: '#4CAF50',
@@ -490,7 +490,7 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   retryButton: {
-    backgroundColor: '#2196F3',
+    backgroundColor: '#4CAF50',
     paddingHorizontal: 24,
     paddingVertical: 12,
     borderRadius: 8,
@@ -501,7 +501,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   successMessage: {
-    backgroundColor: '#2196F3',
+    backgroundColor: '#4CAF50',
     padding: 16,
     borderRadius: 12,
     marginBottom: 16,
@@ -587,7 +587,7 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   submitButton: {
-    backgroundColor: '#2196F3',
+    backgroundColor: '#4CAF50',
     paddingVertical: 16,
     borderRadius: 8,
     alignItems: 'center',
@@ -596,7 +596,7 @@ const styles = StyleSheet.create({
     minHeight: 52,
   },
   submitButtonDisabled: {
-    backgroundColor: '#90CAF9',
+    backgroundColor: '#A5D6A7',
   },
   submitButtonText: {
     color: '#fff',
@@ -669,7 +669,7 @@ const styles = StyleSheet.create({
   donationAmount: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#2196F3',
+    color: '#4CAF50',
   },
   donationMessage: {
     fontSize: 14,
